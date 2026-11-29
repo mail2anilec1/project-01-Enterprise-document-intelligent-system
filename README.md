@@ -1,10 +1,256 @@
 # Enterprise Document Intelligence System
 
+## Key Features
+
+### Document Chat
+- General AI chat and conversational chat with one or more uploaded documents.
+- Supports PDF, DOCX, and TXT files, drag-and-drop upload, multiple-file upload, and the predefined server dataset.
+- Lets users create and switch between named knowledge bases; the Document Library lists indexed files and supports individual deletion.
+- Reuses previously indexed datasets and provides Chat History to reopen conversations and continue contextual follow-ups.
+- Streams chat replies as they are generated. Citations show source filenames, page numbers, and evidence excerpts; preview a cited page's extracted text with the matching excerpt highlighted when available.
+- Supports **New Chat**, no-evidence responses, and user-specific isolation.
+
+### Analysis and Summary
+- Generates titles, summaries, keywords, language metadata, and page counts for uploaded documents.
+- Handles long documents, custom analysis instructions, saved default instructions, background processing, and automatically saved reports.
+- Supports human review, approval, feedback requests, and AI regeneration from review notes.
+
+### Document Comparison
+- Compares PDF pages or reviews non-PDF/section-based documents to detect added, removed, modified, and unchanged content.
+- Aligns matching pages, identifies differences and similarities, and provides an overall comparison summary.
+- Supports custom instructions, saved defaults, human review, feedback-based revision, and automatic report saving.
+
+### My Reports
+- Lists, searches, filters, paginates, and opens saved analysis and comparison reports.
+- Shows review status, reviewer feedback, source filenames, report details, and revision history.
+- Downloads saved analysis and comparison reports as PDF or Word (`.docx`) documents.
+- Keeps reports isolated by account and allows saved reports to be opened without another LLM call.
+
+### Authentication
+- Provides user registration, login, logout, password validation, show/hide password controls, secure browser sessions, and password hashing.
+- Keeps knowledge bases, conversations, and reports isolated for each authenticated user.
+
+## Run EDIS locally on Windows
+
+### 1. Clone the repository
+
+Open **Command Prompt** in the folder where you want to keep the project. You can also copy the HTTPS URL from the green **Code** button on GitHub.
+
+```cmd
+git clone https://github.com/sunnysavita10/project-01-Enterprise-document-intelligent-system.git
+cd project-01-Enterprise-document-intelligent-system
+```
+
+### 2. Install uv and select Python 3.12
+
+If `uv` is missing, install it with WinGet and reopen your terminal. [uv installation guide](https://docs.astral.sh/uv/getting-started/installation/#winget)
+
+```cmd
+winget install --id=astral-sh.uv -e
+```
+
+From the project folder, list the available interpreters, install Python 3.12 if needed, and create the `env` virtual environment. `--seed` installs `pip` into it.
+
+```cmd
+uv python list
+uv python install 3.12
+uv venv env --python 3.12 --seed
+```
+
+### 3. Activate the environment and install dependencies
+
+In **Command Prompt**, run:
+
+```cmd
+env\Scripts\activate.bat
+python -m pip install -r requirements.txt
+```
+
+In **PowerShell**, run:
+
+```powershell
+.\env\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+```
+
+### 4. Configure `.env`
+
+In **Command Prompt**, create `.env` if it is missing and open it for editing.
+
+```cmd
+if not exist .env copy .env.example .env
+notepad .env
+```
+
+In **PowerShell**, use:
+
+```powershell
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+notepad .env
+```
+
+With the default setup, enter `OPENAI_API_KEY` for chat, analysis, and comparison, and `HF_TOKEN` for Hugging Face embeddings. Groq or Gemini can also be selected through [Configure the language model](#configure-the-language-model).
+
+### 5. Start the app
+
+Run this command from the project folder with the environment active.
+
+```cmd
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8080 --reload
+```
+
+Open [http://127.0.0.1:8080](http://127.0.0.1:8080) in your browser. Press **Ctrl+C** in the terminal to stop the server.
+
+### Run the standalone Streamlit downloader
+
+Open a separate terminal in the project root, activate `env` as shown above, and run:
+
+```cmd
+python -m streamlit run data_downloading_script/streamlit_app.py
+```
+
+Open [http://localhost:8501](http://localhost:8501) to choose publishers and the document count. Downloads are saved in `data_downloading_script/downloads/`. The downloader runs independently of the FastAPI app.
+
+## Run EDIS locally on macOS
+
+If `uv` is missing, install it with Homebrew. Other installation methods are available in the [uv installation guide](https://docs.astral.sh/uv/getting-started/installation/).
+
+```sh
+brew install uv
+```
+
+Clone the project, create the Python 3.12 environment, and install dependencies.
+
+```sh
+git clone https://github.com/sunnysavita10/project-01-Enterprise-document-intelligent-system.git
+cd project-01-Enterprise-document-intelligent-system
+uv python list
+uv python install 3.12
+uv venv env --python 3.12 --seed
+source env/bin/activate
+python -m pip install -r requirements.txt
+```
+
+Create `.env` if it is missing, then open it in TextEdit.
+
+```sh
+test -f .env || cp .env.example .env
+open -e .env
+```
+
+Set `OPENAI_API_KEY` and `HF_TOKEN` for the default setup, or see [Configure the language model](#configure-the-language-model) for Groq and Gemini. Save the file, then start the app from the project root.
+
+```sh
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8080 --reload
+```
+
+Open [http://127.0.0.1:8080](http://127.0.0.1:8080). To run the separate [Streamlit downloader](#run-the-standalone-streamlit-downloader), use the same Streamlit command after activating the macOS environment.
+
+## Planned AWS ETL Pipeline
+
+EventBridge Scheduler triggers recurring runs. For an on-demand run, start the state machine manually with the publishers and document count. The pipeline runs independently of the EDIS app and has no Streamlit dependency.
+
+```mermaid
+flowchart TD
+    Scheduler["EventBridge Scheduler<br/>Recurring runs"] --> Orchestrator
+    Manual["Manual start<br/>Publishers and document count"] --> Orchestrator
+    Orchestrator["Step Functions Standard<br/>Retries, execution status, and concurrency"] --> PublisherMap
+
+    subgraph PublisherMap["Map state: one parallel branch per publisher"]
+        direction LR
+        Extract["Extract Lambda<br/>Discover and download publisher documents"] --> Transform["Transform Lambda<br/>Validate, clean, and structure files"]
+        Transform --> Load["Load to S3<br/>Write processed data"]
+    end
+
+    PublisherMap --> Data[("S3 data bucket<br/>raw/ and processed/")]
+    PublisherMap --> Report[("S3 run report<br/>Summary of each run")]
+    PublisherMap --> Logs["CloudWatch<br/>Logs and alarms"]
+
+    classDef control fill:#37307d,stroke:#7469b8,color:#fff
+    classDef worker fill:#075348,stroke:#2da28f,color:#fff
+    class Scheduler,Manual,Orchestrator control
+    class Extract,Transform,Load worker
+```
+
+Each publisher branch downloads source files into the `raw/` prefix and writes validated outputs to `processed/`. The diagram shows separate Lambda stages for extraction and transformation. Step Functions tracks execution status, S3 holds the run report, and CloudWatch collects worker logs and supports alarms.
+
+## Implementation Status
+
+### Architecture Layers
+
+| Layer | Status | What EDIS Includes |
+| --- | --- | --- |
+| UI Layer | ✅ | HTML, CSS, and JavaScript. Login, signup, and workspace UI. |
+| API Layer | ✅ | FastAPI endpoints for upload, chat, analysis, comparison, review, and health checks. |
+| AI Layer | ✅ | LangChain and LangGraph workflows. OpenAI is the default provider for chat, analysis, and comparison. Groq and Gemini can be selected through `.env`. |
+| Data Layer | ✅ | Chroma vector index, SQLite for accounts, and local JSON storage for chat history and review decisions. |
+| Cloud / Deployment Layer | ⏳ | A Dockerfile is available. The container build is unverified, and the AWS ECS Fargate deployment workflow is pending. |
+| Monitoring / Tracing Layer | ✅ | `structlog` JSONL logs, request IDs, and LangSmith traces. Infrastructure dashboards and alerts are pending. |
+| Evaluation Layer | ✅ | An offline Document Chat benchmark that checks factual accuracy, citations, missing evidence, and routing. |
+| Security Layer | ✅ | Login, password hashing, JWT support, session ownership, upload validation, and trace masking. |
+| Testing Layer | ✅ | GitHub Actions runs Flake8, pytest, dependency auditing, Bandit, and a Docker build on pushes and pull requests. |
+
+### Feature Status
+
+| Feature | Status | What EDIS Includes |
+| --- | --- | --- |
+| Validation (Pydantic) | ✅ | API schemas, intent routing, and structured result validation. |
+| Guardrails | ✅ | One retry for invalid intent, citation ID validation, and a safe response when no evidence is found. |
+| Evaluation | ✅ | Seven benchmark cases for Document Chat. |
+| MCP Client / Server | ⏳ | Integration is pending. |
+| Human-in-the-Loop (HITL) | ✅ | **Approve** and **Request changes** options for Analysis and Compare, with saved review notes. |
+| Memory | ✅ | Separate histories for General Chat and Document Chat. Users can resume after a refresh in the same tab or start a **New Chat**. |
+| Caching | ✅ | An in-memory `cachetools` cache for Analysis and Compare results. |
+| LLM Gateway | ⏳ | Gateway options are documented below. The app currently calls providers directly. |
+| Async | ✅ | Upload, dataset loading, analysis, and comparison use async API routes. Blocking operations run in a thread pool. |
+
+## Agentic RAG Architecture
+
+EDIS routes each message to General Chat or the document workflow. Uploading files or selecting **Load Dataset** creates the searchable knowledge base.
+
+```mermaid
+flowchart TD
+    Upload["Upload Documents or Load Dataset"] --> Index["Parse, chunk, and embed documents"]
+    Index --> Chroma[("Session-scoped Chroma index")]
+
+    Ask["User question and conversation history"] --> Route{"Does the question need documents?"}
+    Route -->|General chat| General["Generate an LLM reply without retrieval"]
+    Route -->|Documents required| Ready{"Is a knowledge base available?"}
+    Ready -->|No| Load["Ask the user to upload or load documents"]
+    Ready -->|Yes| Rewrite["Rewrite a follow-up using document chat history"]
+    Rewrite --> Search["Embed the query and retrieve top-K chunks"]
+    Chroma --> Search
+    Search --> RetryCheck{"Rewritten query returned zero hits?"}
+    RetryCheck -->|Yes| Retry["Search once with the original question"]
+    RetryCheck -->|No| Evidence{"Chunks available?"}
+    Retry --> Evidence
+    Evidence -->|No| NoEvidence["Return a no-evidence reply without citations"]
+    Evidence -->|Yes| Generate["Generate an answer and source IDs from excerpts"]
+    Generate --> Validate{"Answer present with valid source IDs?"}
+    Validate -->|No| NoEvidence
+    Validate -->|Yes| Sources["Resolve source IDs to filenames, pages, and excerpts"]
+    General --> Save["Return the reply and save conversation history"]
+    NoEvidence --> Save
+    Sources --> Save
+```
+
+- **Routing.** Simple greetings receive a direct model reply. Other requests go through a validated intent router. If the route output is invalid, EDIS retries once and asks the user to rephrase if the retry fails.
+- **Follow-up query rewrite.** After “What was LIC's solvency ratio?”, the follow-up “And the previous year?” can become “What was LIC's solvency ratio in the previous financial year?” The graph searches with the rewritten query and gives the answer model the original question, recent document-chat history, and retrieved excerpts. With no document-chat history, the graph searches with the original question.
+- **Retrieval and citations.** The default search requests up to four chunks from the authenticated user's indexed session. The backend accepts citations only for source IDs included in the current model context. The UI shows the document, page, and excerpt.
+
+Source files include the [document chat graph](app/ai_module/document_chat_graph.py), [routing and answer validation](app/ai_module/document_chat.py), [Chroma retrieval](app/ai_module/retrieval.py), and [conversation orchestration](app/services/conversations.py).
+
+## Low-level design
+
+- FastAPI routes validate requests and deliver responses. `PortalService` coordinates Analysis and Compare result caching, model execution, and review creation. [API routes](app/api/routes.py) · [PortalService](app/services/document_workflows.py)
+- General and document chat serialize messages within each conversation. Different conversations can run concurrently. Document chat rechecks the knowledge-base manifest before saving a reply. [Conversation service](app/services/conversations.py)
+- Index writes coordinate per knowledge base. The manifest publishes a batch after Chroma writes and source-file writes succeed. Search filters on manifest hashes, and ingestion retries use stable chunk IDs. The locks are scoped to the running app process. [Index service](app/ai_module/retrieval.py) · [Session storage](app/services/session_storage.py)
+
 ## Configure the language model
 
-Run the commands below from the project folder with the project's `env` Python environment installed. If you need a local configuration file, copy [`.env.example`](.env.example) to `.env`.
+Run the commands below from the project folder after completing the local setup for [Windows](#run-edis-locally-on-windows) or [macOS](#run-edis-locally-on-macos).
 
-Add the API key for each provider you select. Groq is the default. Set `LLM_PROVIDER` to change the provider for document chat, analysis, and comparison. Each model variable is optional and accepts a model ID supported by the selected provider.
+Add the API key for each provider you select. OpenAI is the default for document chat, analysis, and comparison. Set `LLM_PROVIDER` to change the provider for analysis and comparison, or `CHAT_LLM_PROVIDER` to override chat separately. Each model variable is optional and accepts a model ID supported by the selected provider.
 
 | Provider | `LLM_PROVIDER` | Model setting and default | API key |
 | --- | --- | --- | --- |
@@ -65,25 +311,62 @@ Console settings apply to the current terminal and take precedence over the corr
 
 ## Automated tests
 
-The **Python CI** workflow runs on GitHub pushes and pull requests using Python 3.12. Flake8 checks for syntax errors and Pyflakes findings such as undefined names and unused imports. Pytest runs the application regression suite with mocked model responses. The workflow needs no API keys.
+The **Python CI** workflow runs on GitHub pushes and pull requests using Python 3.12. Flake8 checks the code, and pytest covers workflows, authentication, ownership, and upload validation. CI also audits runtime dependencies with `pip-audit`, scans Python source with Bandit, and builds the Docker image. The workflow needs no API keys.
 
-Run the same checks locally from the project root after installing `requirements.txt`.
+CI has a temporary exception for four ChromaDB server advisories (`PYSEC-2026-311`, `PYSEC-2026-3813`, `PYSEC-2026-3814`, and `PYSEC-2026-3815`). EDIS uses Chroma's embedded `PersistentClient` with app-generated embeddings. CI still fails on other findings. The unfiltered local command below shows the full audit report. Remove the exceptions when patched versions are available or before enabling a Chroma server. [ChromaDB issue tracker](https://github.com/chroma-core/chroma/issues/7909)
+
+Install `requirements.txt` to run the app. Install `requirements-dev.txt` from the project root to run the development checks. It includes the runtime dependencies.
 
 ```powershell
+uv pip install -r requirements-dev.txt
 $env:PYTHON_DOTENV_DISABLED = "1"
 $env:LANGSMITH_TRACING = "false"
 $env:LANGSMITH_TRACING_V2 = "false"
 .\env\Scripts\python.exe -m flake8 --select E9,F app data_downloading_script tests
 .\env\Scripts\python.exe -m pytest -q tests
+.\env\Scripts\python.exe -m pip_audit -r requirements.txt
+.\env\Scripts\python.exe -m bandit -r app data_downloading_script -ll
 ```
+
+## Workload limits and background jobs
+
+| Scope | Default |
+| --- | --- |
+| Chat, upload, dataset load, analysis, and comparison | 30 requests per minute and 100 per UTC day for each account |
+| Signup and login | 10 attempts per minute per client IP |
+| Analysis input | 15 MiB, 150 PDF pages, and 500,000 extracted characters per file |
+| Comparison input | 15 MiB, 100 PDF pages, and 500,000 extracted characters per file |
+| Background processing | Two active or waiting jobs per account |
+| Document chat retrieval | Minimum cosine similarity of `0.35`, with survivors reranked by similarity and query-term coverage |
+| Model options | Temperature `0`, a 30-second timeout, and one SDK retry per model |
+
+Override the defaults using [.env.example](.env.example). The workspace queues dataset loads, larger uploads, analyses, comparisons, and revisions. Direct Analysis and Compare API clients can submit `background=true` as a form field. A queued response returns `202 Accepted` with a `job_id` and a `Location` header. Poll `GET /api/jobs/{job_id}` with the same account to read the result and review ID. Job status lives in the serving process for up to 30 minutes after completion. Keep one app worker for this queue. Completed reports and quotas use persistent storage.
+
+Parsed copies live under each session's `parsed/` directory. Deleting a session removes its parsed copies, source uploads, and index.
+
+## Run EDIS in Docker
+
+```sh
+docker build -t edis .
+docker volume create edis-data
+docker run --rm -p 8080:8080 --env-file .env --mount source=edis-data,target=/app/output edis
+```
+
+The `edis-data` volume retains the default application storage under `/app/output` across container replacements. Keep any custom storage directory inside that mount to retain its contents.
 
 ## Custom instructions
 
 Open **Custom instructions** in Analysis & Summary or Compare to set the language, emphasis, or level of detail for that run. Choose **Save as my default** to prefill that workflow for your account. Clear the field and save it to reset the default. Changing the instructions creates a separate cache entry. Document evidence rules and response validation still apply.
 
+## My Reports
+
+Open **My Reports** in the workspace to find saved summaries and comparisons for your account. Search by either filename, filter by report type, and open a result to see its review status and note. A revision links to its previous version. The app saves reports from successful runs, including cached runs, and opens them without calling the model again. Review-only records from earlier versions retain their decision details.
+
 ## Human review
 
-Analysis and Compare results start as pending review. Choose **Approve** to accept a result or **Request changes** with a note explaining what needs revision. EDIS saves the review status and note for the user who generated the result. API clients can retrieve the decision using `GET /api/reviews/{review_id}` and the `X-Review-ID` header from the original result.
+Analysis and Compare results start as pending review. Choose **Approve** to accept a result. For a revision, enter a note and choose **Request changes**. EDIS saves the note and immediately generates a fresh result using the original files. The latest review note takes priority over the original custom instructions. Each revision has its own pending review and links to the previous review.
+
+API clients can retrieve the review using `GET /api/reviews/{review_id}` and the `X-Review-ID` header from the original result. To generate a revision, save a `changes_requested` decision and include `revision_of` with the original files in the next Analysis or Compare request.
 
 ## Evaluation
 
