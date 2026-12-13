@@ -1,6 +1,6 @@
 # Daily upstream sync
 
-Use `sync_upstream.sh` to bring the upstream `master` branch into your
+Use `sync_upstream.sh` to bring the upstream `main` branch into your
 currently checked-out branch, then push that branch to your fork (`origin`).
 
 ## Requirements
@@ -23,7 +23,7 @@ Or, from this directory:
 ./sync_upstream.sh
 ```
 
-The script pulls from `upstream/master` using a merge (not a rebase), then
+The script pulls from `upstream/main` using a merge (not a rebase), then
 pushes the current branch to the same branch name on `origin`. If the pull
 fails or has conflicts, the script stops without pushing. Resolve the issue
 and run the script again.

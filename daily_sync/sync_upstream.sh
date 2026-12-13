@@ -15,5 +15,5 @@ if [[ -n "$(git -C "$repo_root" status --porcelain --untracked-files=all -- . ':
     exit 1
 fi
 
-git -C "$repo_root" pull --no-rebase upstream master
+git -C "$repo_root" pull --no-rebase upstream main
 git -C "$repo_root" push origin "$branch"
