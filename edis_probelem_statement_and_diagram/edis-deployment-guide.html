@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EDIS Deployment Guide – AWS ECS Fargate + GitHub Actions</title>
+<style>
+:root{--bg:#f6f8f9;--panel:#fff;--ink:#17232b;--mute:#5b6b75;--line:#d9e1e6;--acc:#0b7a75;--accbg:#e1f3f1;--warn:#a4540a;--warnbg:#fdf0e0;--code:#0f1c24;--codeink:#d6e6ee}
+@media(prefers-color-scheme:dark){:root{--bg:#0e161b;--panel:#16222a;--ink:#e4edf1;--mute:#93a5af;--line:#27373f;--acc:#4fd1c5;--accbg:#12332f;--warn:#f2b46b;--warnbg:#33230f;--code:#0a1217;--codeink:#cfe2ea}}
+*{box-sizing:border-box}
+html{scroll-padding-top:8rem}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Segoe UI",system-ui,sans-serif}
+header{padding:32px 20px 20px;max-width:920px;margin:auto}
+h1{font-size:clamp(1.5rem,4vw,2.2rem);margin:0 0 6px;line-height:1.2}
+header p{margin:0;color:var(--mute)}
+a{color:var(--acc);text-underline-offset:.16em}
+nav{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:12px}
+.bar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 20px}
+.bar div{max-width:920px;margin:auto;display:flex;gap:8px;flex-wrap:wrap}
+input[type=search]{flex:1;min-width:180px;padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);font:inherit}
+button{font:inherit;padding:8px 14px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--acc)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+main{max-width:920px;margin:auto;padding:16px 20px 60px}
+.search-status{color:var(--mute);margin:0 0 12px}
+.search-status:empty{display:none}
+details.s{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin:10px 0}
+details.s>summary{cursor:pointer;padding:14px 16px;font-weight:600;list-style:none;display:flex;gap:10px;align-items:center}
+details.s>summary::-webkit-details-marker{display:none}
+details.s>summary::before{content:"▸";color:var(--acc);transition:transform .15s}
+details.s[open]>summary::before{transform:rotate(90deg)}
+details.s[open]>summary{border-bottom:1px solid var(--line)}
+.n{background:var(--accbg);color:var(--acc);border-radius:6px;padding:1px 8px;font-size:.85rem;min-width:30px;text-align:center}
+.b{padding:6px 16px 16px}
+.b h4{margin:18px 0 6px;font-size:1rem}
+table{width:100%;border-collapse:collapse;margin:8px 0;font-size:.93rem;display:block;overflow-x:auto}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:var(--accbg);white-space:nowrap}
+.note,.warn{border-left:4px solid var(--acc);background:var(--accbg);padding:9px 12px;border-radius:0 8px 8px 0;margin:12px 0;font-size:.93rem}
+.warn{border-color:var(--warn);background:var(--warnbg)}
+pre{position:relative;background:var(--code);color:var(--codeink);padding:14px;border-radius:8px;overflow-x:auto;font:13px/1.5 ui-monospace,Consolas,monospace;margin:10px 0}
+pre:has(button){padding-top:42px}
+pre button{position:absolute;top:6px;right:6px;padding:3px 9px;font-size:12px;background:#1e2f39;color:#cfe2ea;border-color:#37505e}
+code{font-family:ui-monospace,Consolas,monospace;background:var(--accbg);padding:1px 5px;border-radius:4px;font-size:.88em}
+pre code{background:none;padding:0}
+details.j{margin:8px 0}
+details.j>summary{cursor:pointer;color:var(--acc);font-weight:600}
+.flow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0}
+.flow span{background:var(--accbg);border:1px solid var(--line);border-radius:6px;padding:4px 10px;font-size:.88rem}
+.flow i{color:var(--mute);font-style:normal}
+@media(max-width:480px){
+ header{padding-inline:14px}
+ .bar,main{padding-inline:14px}
+ input[type=search]{flex-basis:100%;min-width:0}
+ details.s>summary,.b{padding-inline:12px}
+}
+</style>
+</head>
+<body>
+<header>
+<h1>EDIS Deployment Guide</h1>
+<p>Enterprise Document Intelligence System · AWS ECS Fargate · GitHub Actions CI/CD · Region eu-north-1 (Stockholm)</p>
+<nav aria-label="Jump to a deployment step">
+<a href="#clone">Clone the fork</a>
+<a href="#oidc">Set up OIDC</a>
+<a href="#first-image">Publish the first image</a>
+<a href="#verify">Verify deployment</a>
+</nav>
+</header>
+<div class="bar"><div>
+<input type="search" id="q" placeholder="Search: OIDC, ECR, secrets, port 8080…" aria-label="Search guide">
+<button id="open">Expand all</button><button id="close">Collapse all</button>
+</div></div>
+<main id="m">
+<p id="search-status" class="search-status" role="status"></p>
+
+<details class="s" open><summary><span class="n">0</span>Architecture overview</summary><div class="b">
+<div class="flow"><span>Developer (VS Code)</span><i>→</i><span>GitHub main</span><i>→</i><span>GitHub Actions CI</span><i>→</i><span>Flake8/Pytest · Bandit/pip-audit · Docker build</span><i>→</i><span>CD</span></div>
+<div class="flow"><span>GitHub OIDC token</span><i>→</i><span>AWS STS + IAM</span><i>→</i><span>GitHubActionsDeployRole</span><i>→</i><span>ECR push</span><i>→</i><span>ECS task definition</span><i>→</i><span>ECS service update</span><i>→</i><span>Fargate task</span></div>
+<div class="flow"><span>Task execution role</span><i>→</i><span>ECR image · Secrets Manager · CloudWatch Logs</span></div>
+<div class="flow"><span>User browser</span><i>→</i><span>Security group TCP 8080</span><i>→</i><span>EDIS container</span><i>→</i><span>Groq LLM API · Hugging Face embeddings</span></div>
+<table><tr><th>Layer</th><th>Technology / AWS service</th></tr>
+<tr><td>Source / CI / CD</td><td>GitHub, GitHub Actions</td></tr>
+<tr><td>Quality &amp; security</td><td>Flake8, Pytest, Bandit, pip-audit</td></tr>
+<tr><td>Container</td><td>Docker, Amazon ECR, Amazon ECS, AWS Fargate</td></tr>
+<tr><td>Auth &amp; access</td><td>OIDC, AWS STS, AWS IAM</td></tr>
+<tr><td>Secrets / logs</td><td>AWS Secrets Manager, Amazon CloudWatch</td></tr>
+<tr><td>Network</td><td>Amazon VPC, Security Group</td></tr>
+<tr><td>App</td><td>FastAPI, LangChain, LangGraph, ChromaDB, SQLite</td></tr></table>
+</div></details>
+
+<details class="s" id="clone"><summary><span class="n">1</span>Fork and clone the project</summary><div class="b">
+<p>Fork the <a href="https://github.com/sunnysavita10/project-01-Enterprise-document-intelligent-system">EDIS repository</a> to your GitHub account. Replace <code>YOUR_GITHUB_USERNAME</code> with the owner of your fork.</p>
+<pre><code>git clone https://github.com/YOUR_GITHUB_USERNAME/project-01-Enterprise-document-intelligent-system.git
+cd project-01-Enterprise-document-intelligent-system
+git branch --show-current</code></pre>
+<p>Expected branch: <code>main</code>. Open the fork’s <b>Actions</b> tab and enable workflows if GitHub prompts you.</p>
+</div></details>
+
+<details class="s"><summary><span class="n">2</span>Verify deployment files</summary><div class="b">
+<pre><code>Enterprise-Document-Intelligence-System/
+├── .github/workflows/ci.yml, deploy.yml
+├── deploy/task-definition.json
+├── app/   tests/
+├── Dockerfile  .dockerignore  .gitignore  .env.example
+├── requirements.txt  requirements-dev.txt
+└── README.md</code></pre>
+<table><tr><th>File</th><th>Purpose</th></tr>
+<tr><td>ci.yml</td><td>Lint, tests, security scan, Docker build validation</td></tr>
+<tr><td>deploy.yml</td><td>AWS auth, ECR publish, ECS deploy</td></tr>
+<tr><td>task-definition.json</td><td>CPU, memory, ports, env vars, secrets, logging</td></tr>
+<tr><td>Dockerfile / .dockerignore</td><td>Image build and build-context exclusions</td></tr>
+<tr><td>.env.example</td><td>Template of required environment variables</td></tr></table>
+</div></details>
+
+<details class="s"><summary><span class="n">3</span>Select AWS region</summary><div class="b">
+<table><tr><th>Setting</th><th>Value</th></tr><tr><td>Region</td><td>Europe (Stockholm) · <code>eu-north-1</code></td></tr><tr><td>Account ID</td><td>Use <b>your own</b> AWS account ID</td></tr></table>
+<div class="note">ECR, ECS, Secrets Manager and CloudWatch must all be in the same region. IAM is global.</div>
+</div></details>
+
+<details class="s"><summary><span class="n">4</span>Create Amazon ECR repository</summary><div class="b">
+<p>ECR → Private repositories → Create repository</p>
+<table><tr><th>Setting</th><th>Value</th></tr><tr><td>Name</td><td><code>edis-app</code></td></tr><tr><td>Visibility</td><td>Private</td></tr><tr><td>Tag mutability</td><td>Mutable (pipeline updates <code>latest</code>)</td></tr><tr><td>Encryption</td><td>AES-256</td></tr></table>
+<p>URI: <code>ACCOUNT_ID.dkr.ecr.eu-north-1.amazonaws.com/edis-app</code></p>
+<div class="note">ECR only stores images. ECS + Fargate pull the image and run it.</div>
+</div></details>
+
+<details class="s"><summary><span class="n">5</span>Create Secrets Manager secret</summary><div class="b">
+<p>Secrets Manager → Store a new secret → Other type of secret</p>
+<table><tr><th>Key</th><th>Value</th></tr><tr><td>GROQ_API_KEY</td><td>Valid Groq key</td></tr><tr><td>HF_TOKEN</td><td>Valid Hugging Face token</td></tr><tr><td>OPENAI_API_KEY</td><td>Optional. Inject it in the task definition if you configure OpenAI.</td></tr></table>
+<table><tr><th>Setting</th><th>Value</th></tr><tr><td>Secret name</td><td><code>edis/prod-v1</code></td></tr><tr><td>Encryption</td><td>aws/secretsmanager</td></tr><tr><td>Rotation</td><td>Disabled (demo)</td></tr></table>
+<p>Copy the full ARN: <code>arn:aws:secretsmanager:eu-north-1:ACCOUNT_ID:secret:edis/prod-v1-XXXXXX</code> (XXXXXX = AWS-generated suffix).</p>
+<div class="warn">Key names must match app env vars. No extra quotes or spaces. Never hardcode secrets. Missing secrets cause ECS task init failure; invalid keys cause runtime errors.</div>
+</div></details>
+
+<details class="s"><summary><span class="n">6</span>Create CloudWatch log group</summary><div class="b">
+<table><tr><th>Setting</th><th>Value</th></tr><tr><td>Name</td><td><code>/ecs/edis-v1</code></td></tr><tr><td>Retention</td><td>7 days</td></tr><tr><td>Class</td><td>Standard</td></tr></table>
+<div class="warn">The log group must exist before deployment. No CloudWatch agent needed; Fargate uses the <code>awslogs</code> driver.</div>
+</div></details>
+
+<details class="s"><summary><span class="n">7</span>ECS Task Execution Role</summary><div class="b">
+<p>Two separate roles are needed: <code>edis-task-execution-role-v1</code> (ECS pulls image, reads secrets, writes logs) and <code>GitHubActionsDeployRole</code> (CI/CD pipeline).</p>
+<table><tr><th>Setting</th><th>Value</th></tr><tr><td>Trusted entity</td><td>AWS service → Elastic Container Service → ECS Task</td></tr><tr><td>Managed policy</td><td>AmazonECSTaskExecutionRolePolicy</td></tr><tr><td>Role name</td><td><code>edis-task-execution-role-v1</code></td></tr></table>
+<details class="j"><summary>Trust policy</summary>
+<pre><code>{"Version":"2012-10-17","Statement":[{"Effect":"Allow",
+ "Principal":{"Service":"ecs-tasks.amazonaws.com"},
+ "Action":"sts:AssumeRole"}]}</code></pre></details>
+<details class="j"><summary>Inline policy: EDISSecretsAccessPolicy</summary>
+<pre><code>{"Version":"2012-10-17","Statement":[{"Sid":"AllowEDISSecretsAccess",
+ "Effect":"Allow","Action":"secretsmanager:GetSecretValue",
+ "Resource":"arn:aws:secretsmanager:eu-north-1:YOUR_ACCOUNT_ID:secret:edis/prod-v1-XXXXXX"}]}</code></pre></details>
+<div class="note">Copy the role ARN: <code>arn:aws:iam::YOUR_ACCOUNT_ID:role/edis-task-execution-role-v1</code>. With a customer-managed KMS key, also add <code>kms:Decrypt</code>.</div>
+</div></details>
+
+<details class="s" id="oidc"><summary><span class="n">8</span>GitHub OIDC provider and deployment role</summary><div class="b">
+<h4>OIDC identity provider</h4>
+<p>IAM → Identity providers → Add provider → OpenID Connect. URL: <code>https://token.actions.githubusercontent.com</code>, Audience: <code>sts.amazonaws.com</code>. Skip if it already exists.</p>
+<div class="flow"><span>GitHub Actions</span><i>→</i><span>OIDC token</span><i>→</i><span>AWS STS</span><i>→</i><span>Validate provider + trust policy</span><i>→</i><span>Assume role</span><i>→</i><span>Temporary credentials</span><i>→</i><span>ECR + ECS</span></div>
+<p>No permanent AWS access keys are stored in GitHub.</p>
+<h4>Create role <code>GitHubActionsDeployRole</code></h4>
+<p>IAM → Roles → Create role → Web identity → provider <code>token.actions.githubusercontent.com</code>, audience <code>sts.amazonaws.com</code>, branch <code>main</code>. Do <b>not</b> attach AdministratorAccess.</p>
+<h4>Get Owner ID and Repo ID</h4>
+<pre><code>gh api repos/OWNER/REPOSITORY --jq '{owner_id: .owner.id, repo_id: .id}'
+# or open https://api.github.com/repos/OWNER/REPOSITORY</code></pre>
+<details class="j" open><summary>Trust policy (immutable subject format)</summary>
+<pre><code>{"Version":"2012-10-17","Statement":[{"Effect":"Allow",
+ "Principal":{"Federated":"arn:aws:iam::ACCOUNT_ID:oidc-provider/token.actions.githubusercontent.com"},
+ "Action":"sts:AssumeRoleWithWebIdentity",
+ "Condition":{"StringEquals":{
+  "token.actions.githubusercontent.com:aud":"sts.amazonaws.com",
+  "token.actions.githubusercontent.com:sub":"repo:OWNER@OWNER_ID/REPOSITORY@REPO_ID:ref:refs/heads/main"}}}]}</code></pre></details>
+<p>For a repository using the legacy format, replace only the <code>sub</code> value with <code>repo:OWNER/REPOSITORY:ref:refs/heads/main</code>. Use the owner and name of your fork in either format.</p>
+<div class="warn">The <code>sub</code> condition must exactly match the token subject. Repositories created after July 15, 2026 use the immutable format by default. Older repositories may use legacy subjects. Renames and transfers can affect the format. Keep raw OIDC tokens out of logs. <a href="https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims">GitHub OIDC reference</a></div>
+</div></details>
+
+<details class="s"><summary><span class="n">9</span>Deployment Role permissions (3 inline policies)</summary><div class="b">
+<table><tr><th>Policy</th><th>Purpose</th></tr><tr><td>EDISGitHubDeploymentPolicy</td><td>ECR auth/push, register task definition, update service</td></tr><tr><td>EDISPassExecutionRolePolicy</td><td>iam:PassRole for the execution role</td></tr><tr><td>EDISDeploymentDiagnosticsPolicy</td><td>Inspect tasks/services for fail-fast monitoring</td></tr></table>
+<details class="j"><summary>EDISGitHubDeploymentPolicy</summary>
+<pre><code>{"Version":"2012-10-17","Statement":[
+ {"Sid":"ECRAuthentication","Effect":"Allow","Action":"ecr:GetAuthorizationToken","Resource":"*"},
+ {"Sid":"ECRImageAccess","Effect":"Allow","Action":["ecr:BatchCheckLayerAvailability","ecr:InitiateLayerUpload","ecr:UploadLayerPart","ecr:CompleteLayerUpload","ecr:PutImage","ecr:BatchGetImage","ecr:GetDownloadUrlForLayer"],
+  "Resource":"arn:aws:ecr:eu-north-1:ACCOUNT_ID:repository/edis-app"},
+ {"Sid":"RegisterTaskDefinition","Effect":"Allow","Action":["ecs:RegisterTaskDefinition","ecs:DescribeTaskDefinition"],"Resource":"*"},
+ {"Sid":"DeployEDISService","Effect":"Allow","Action":["ecs:DescribeServices","ecs:UpdateService"],
+  "Resource":"arn:aws:ecs:eu-north-1:ACCOUNT_ID:service/edis-cluster/edis-service"}]}</code></pre></details>
+<details class="j"><summary>EDISPassExecutionRolePolicy</summary>
+<pre><code>{"Version":"2012-10-17","Statement":[{"Sid":"PassEDISExecutionRole","Effect":"Allow","Action":"iam:PassRole",
+ "Resource":"arn:aws:iam::ACCOUNT_ID:role/edis-task-execution-role-v1",
+ "Condition":{"StringEquals":{"iam:PassedToService":"ecs-tasks.amazonaws.com"}}}]}</code></pre></details>
+<details class="j"><summary>EDISDeploymentDiagnosticsPolicy</summary>
+<pre><code>{"Version":"2012-10-17","Statement":[
+ {"Sid":"ListEDISTasks","Effect":"Allow","Action":"ecs:ListTasks","Resource":"arn:aws:ecs:eu-north-1:ACCOUNT_ID:container-instance/edis-cluster/*"},
+ {"Sid":"DescribeEDISTasks","Effect":"Allow","Action":"ecs:DescribeTasks","Resource":"arn:aws:ecs:eu-north-1:ACCOUNT_ID:task/edis-cluster/*"},
+ {"Sid":"DescribeEDISService","Effect":"Allow","Action":"ecs:DescribeServices","Resource":"arn:aws:ecs:eu-north-1:ACCOUNT_ID:service/edis-cluster/edis-service"}]}</code></pre></details>
+<div class="note">Replace <code>ACCOUNT_ID</code> everywhere. Keep names consistent if you use custom ones.</div>
+</div></details>
+
+<details class="s"><summary><span class="n">10</span>GitHub repository variables</summary><div class="b">
+<p>Repo → Settings → Secrets and variables → Actions → <b>Variables</b> tab (not Secrets).</p>
+<table><tr><th>Variable</th><th>Value</th></tr><tr><td>AWS_ROLE_ARN</td><td><code>arn:aws:iam::ACCOUNT_ID:role/GitHubActionsDeployRole</code></td></tr><tr><td>ECR_REPOSITORY</td><td><code>edis-app</code></td></tr><tr><td>ECS_CLUSTER</td><td><code>edis-cluster</code></td></tr><tr><td>ECS_SERVICE</td><td><code>edis-service</code></td></tr></table>
+<p>Referenced in workflows as <code>${{ vars.AWS_ROLE_ARN }}</code> etc.</p>
+<div class="warn">Common mistake: do not put the OIDC provider ARN (<code>…:oidc-provider/token.actions.githubusercontent.com</code>) in AWS_ROLE_ARN. Use the role ARN.</div>
+</div></details>
+
+<details class="s" id="first-image"><summary><span class="n">11</span>Create the ECS cluster and publish the first image</summary><div class="b">
+<p>ECS → Clusters → Create cluster: name <code>edis-cluster</code>, infrastructure AWS Fargate (serverless), no EC2. It starts with zero services and tasks.</p>
+<h4>Publish the first image from GitHub Actions</h4>
+<ol>
+<li>In your fork, open <b>Actions → EDIS CI/CD → Run workflow</b> and select <code>main</code>.</li>
+<li>After CI passes, the workflow pushes the image to ECR. With no ECS service yet, it skips the rollout and shows <b>ECR image published</b> in the run summary.</li>
+<li>Copy the image URI from the summary and put it in the task definition’s <code>image</code> field below. Register that definition, then create the ECS service.</li>
+</ol>
+<div class="note">Once the service is active, subsequent runs publish the image, check ECS monitoring permissions, and roll out the new task definition in the same Actions run.</div>
+</div></details>
+
+<details class="s"><summary><span class="n">12</span>Task definition: deploy/task-definition.json</summary><div class="b">
+<details class="j" open><summary>Full JSON</summary>
+<pre><code>{
+ "family": "edis", "networkMode": "awsvpc", "requiresCompatibilities": ["FARGATE"],
+ "cpu": "1024", "memory": "4096",
+ "runtimePlatform": {"cpuArchitecture": "X86_64", "operatingSystemFamily": "LINUX"},
+ "executionRoleArn": "arn:aws:iam::ACCOUNT_ID:role/edis-task-execution-role-v1",
+ "containerDefinitions": [{
+  "name": "edis",
+  "image": "ACCOUNT_ID.dkr.ecr.eu-north-1.amazonaws.com/edis-app:latest",
+  "essential": true,
+  "portMappings": [{"containerPort": 8080, "protocol": "tcp"}],
+  "environment": [
+   {"name": "APP_ENV", "value": "development"},
+   {"name": "AUTH_MODE", "value": "sqlite"},
+   {"name": "LLM_PROVIDER", "value": "groq"},
+   {"name": "EMBEDDING_PROVIDER", "value": "huggingface"},
+   {"name": "LANGSMITH_TRACING", "value": "false"},
+   {"name": "AUTH_ATTEMPTS_PER_MINUTE", "value": "10"}],
+  "secrets": [
+   {"name": "GROQ_API_KEY", "valueFrom": "arn:aws:secretsmanager:eu-north-1:ACCOUNT_ID:secret:edis/prod-v1-XXXXXX:GROQ_API_KEY::"},
+   {"name": "HF_TOKEN", "valueFrom": "arn:aws:secretsmanager:eu-north-1:ACCOUNT_ID:secret:edis/prod-v1-XXXXXX:HF_TOKEN::"}],
+  "healthCheck": {
+   "command": ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/health', timeout=3).close()\""],
+   "interval": 30, "timeout": 5, "retries": 3, "startPeriod": 90},
+  "logConfiguration": {"logDriver": "awslogs", "options": {
+   "awslogs-group": "/ecs/edis-v1", "awslogs-region": "eu-north-1", "awslogs-stream-prefix": "ecs"}}
+ }]
+}</code></pre></details>
+<table><tr><th>Replace</th><th>With</th></tr><tr><td>ACCOUNT_ID</td><td>Your AWS account ID</td></tr><tr><td>XXXXXX</td><td>Real 6-character secret ARN suffix</td></tr><tr><td>image</td><td>The image URI from the first GitHub Actions run summary</td></tr><tr><td>eu-north-1</td><td>Your region, if different</td></tr></table>
+<table><tr><th>Parameter</th><th>Meaning</th></tr><tr><td>cpu 1024 / memory 4096</td><td>1 vCPU / 4 GiB</td></tr><tr><td>awsvpc</td><td>Dedicated network interface per task</td></tr><tr><td>secrets</td><td>Injected from Secrets Manager (not in JSON)</td></tr><tr><td>healthCheck</td><td>Calls <code>/api/health</code> every 30s, 90s startup grace</td></tr></table>
+<div class="note">App must listen on 8080 and expose <code>/api/health</code>. Per-key secret injection needs Fargate platform 1.4.0+. <code>development</code> + SQLite are for the classroom demo only.</div>
+</div></details>
+
+<details class="s"><summary><span class="n">13</span>Register the initial task definition</summary><div class="b">
+<p><b>Console:</b> ECS → Task definitions → Create new task definition with JSON → paste → Create (first revision is typically <code>edis:1</code>).</p>
+<p><b>CLI:</b></p>
+<pre><code>aws ecs register-task-definition --cli-input-json file://deploy/task-definition.json --region eu-north-1</code></pre>
+<div class="note">Use one method only. Manual registration is needed just once; GitHub Actions registers new revisions afterwards.</div>
+</div></details>
+
+<details class="s"><summary><span class="n">14</span>Create ECS Fargate service</summary><div class="b">
+<p>ECS → Clusters → edis-cluster → Services → Create</p>
+<table><tr><th>Setting</th><th>Value</th></tr>
+<tr><td>Task definition / revision</td><td><code>edis</code> / latest</td></tr><tr><td>Service name</td><td><code>edis-service</code></td></tr>
+<tr><td>Launch type / platform</td><td>Fargate / LATEST</td></tr><tr><td>Strategy / desired tasks</td><td>Replica / 1</td></tr>
+<tr><td>Deployment</td><td>Rolling update, min healthy 100%, max 200%</td></tr>
+<tr><td>Health check grace period</td><td>120 seconds</td></tr>
+<tr><td>Circuit breaker + rollback</td><td>Enabled</td></tr>
+<tr><td>Load balancer, Service Connect, discovery, autoscaling</td><td>None / disabled</td></tr>
+<tr><td>EBS / EFS</td><td>Not configured</td></tr></table>
+<div class="warn">Rollback needs a previous successful deployment, so it won't help on the very first deploy. Make sure the initial image exists in ECR before creating the service.</div>
+</div></details>
+
+<details class="s"><summary><span class="n">15</span>Networking and security group</summary><div class="b">
+<table><tr><th>Setting</th><th>Value</th></tr><tr><td>VPC</td><td>Default VPC</td></tr><tr><td>Subnets</td><td>Public subnets (route to Internet Gateway)</td></tr><tr><td>Public IP</td><td>Turned on</td></tr><tr><td>Security group</td><td>Create new: <code>edis-sg</code> (EDIS application access)</td></tr></table>
+<h4>Inbound rule</h4>
+<table><tr><th>Type</th><th>Port</th><th>Source</th></tr><tr><td>Custom TCP</td><td>8080</td><td><code>YOUR_PUBLIC_IP/32</code> (check at checkip.amazonaws.com)</td></tr></table>
+<div class="warn">Always include <code>/32</code> (e.g. <code>106.219.134.232/32</code>). A bad CIDR breaks security group and service creation.</div>
+<p>Outbound: keep allow-all. Needed for ECR, Secrets Manager, CloudWatch, Groq and Hugging Face.</p>
+<div class="note">The task's public IP can change after redeploys. Without persistent storage, SQLite and ChromaDB data can be lost when tasks are replaced. For production use a load balancer, HTTPS, private networking, persistent storage and scaling.</div>
+</div></details>
+
+<details class="s" id="verify"><summary><span class="n">16</span>Verify the first deployment</summary><div class="b">
+<h4>Deployment status</h4>
+<p>ECS → edis-cluster → edis-service → Deployments</p>
+<table><tr><th>Item</th><th>Expected</th></tr><tr><td>Status</td><td>Success</td></tr><tr><td>Desired / running / pending</td><td>1 / 1 / 0</td></tr><tr><td>Rollout state</td><td>COMPLETED</td></tr><tr><td>Task health</td><td>HEALTHY</td></tr></table>
+<h4>CloudWatch logs</h4>
+<p>ECS → service → Logs, or CloudWatch → <code>/ecs/edis-v1</code> → latest stream.</p>
+<pre><code>INFO: Started server process [1]
+INFO: Waiting for application startup.
+INFO: Application startup complete.
+INFO: Uvicorn running on http://0.0.0.0:8080
+INFO: GET /api/health HTTP/1.1 200 OK</code></pre>
+<h4>Open the app</h4>
+<p>ECS → service → Tasks → running task → Configuration → Networking → copy Public IP.</p>
+<table><tr><th>Endpoint</th><th>URL</th></tr><tr><td>App</td><td><code>http://TASK_PUBLIC_IP:8080</code></td></tr><tr><td>Health</td><td><code>http://TASK_PUBLIC_IP:8080/api/health</code></td></tr><tr><td>Project documentation</td><td><code>http://TASK_PUBLIC_IP:8080/docs</code></td></tr><tr><td>Swagger API reference</td><td><code>http://TASK_PUBLIC_IP:8080/api-reference</code></td></tr><tr><td>Workspace</td><td><code>http://TASK_PUBLIC_IP:8080/workspace</code></td></tr></table>
+<p>Sign in with a demo account, upload a non-sensitive sample document, and ask a question whose answer appears in the document. Check that chat returns a citation. This exercises document indexing and provider calls in addition to the health endpoint.</p>
+<div class="note">Use HTTP (no HTTPS in this demo) and include :8080. Your own public IP and the task's public IP are different things. Access works only from IPs allowed in the security group.</div>
+</div></details>
+
+<details class="s"><summary><span class="n">17</span>Stop AWS resources after class</summary><div class="b">
+<p>ECS → edis-cluster → edis-service → Update service → Desired tasks <code>0</code>. Set back to <code>1</code> to restart.</p>
+<table><tr><th>Resource</th><th>Action</th></tr>
+<tr><td>Fargate tasks</td><td>Scale to zero (stops compute charges)</td></tr>
+<tr><td>ECR images</td><td>Keep needed ones, delete unused</td></tr>
+<tr><td>Secrets Manager</td><td>Keep only required secrets</td></tr>
+<tr><td>CloudWatch logs</td><td>Set retention</td></tr>
+<tr><td>ECS cluster / service</td><td>Keep for later or delete</td></tr>
+<tr><td>IAM roles</td><td>Remove when project is finished</td></tr></table>
+<div class="warn">Scaling to zero stops only Fargate compute. ECR, Secrets Manager and CloudWatch can still bill you. SQLite/ChromaDB data may be lost when tasks stop. Watch AWS Billing and Cost Management.</div>
+</div></details>
+
+</main>
+<script>
+const sections = [...document.querySelectorAll("details.s")];
+const panels = [...document.querySelectorAll("details")];
+const searchText = new Map(panels.map(panel => [panel, panel.textContent.toLowerCase()]));
+const search = document.getElementById("q");
+const status = document.getElementById("search-status");
+let openBeforeSearch;
+
+function filterGuide() {
+  const terms = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = panel => terms.every(term => searchText.get(panel).includes(term));
+  if (terms.length && !openBeforeSearch) {
+    openBeforeSearch = new Set(panels.filter(panel => panel.open));
+  }
+  if (!terms.length && openBeforeSearch) {
+    panels.forEach(panel => panel.open = openBeforeSearch.has(panel));
+    openBeforeSearch = undefined;
+  }
+
+  let visibleCount = 0;
+  for (const section of sections) {
+    section.hidden = !matches(section);
+    if (section.hidden) continue;
+    visibleCount += 1;
+    if (terms.length) {
+      section.open = true;
+      section.querySelectorAll("details.j").forEach(panel => panel.open = matches(panel));
+    }
+  }
+  status.textContent = terms.length
+    ? (visibleCount ? `${visibleCount} matching ${visibleCount === 1 ? "section" : "sections"}.` : "No matching sections. Try a different search.")
+    : "";
+}
+
+function toggleVisiblePanels(open) {
+  panels.filter(panel => !panel.closest("[hidden]")).forEach(panel => panel.open = open);
+}
+
+function openLinkedSection() {
+  const section = document.getElementById(location.hash.slice(1));
+  if (!sections.includes(section)) return;
+  search.value = "";
+  filterGuide();
+  section.open = true;
+  section.scrollIntoView();
+}
+
+document.getElementById("open").addEventListener("click", () => toggleVisiblePanels(true));
+document.getElementById("close").addEventListener("click", () => toggleVisiblePanels(false));
+search.addEventListener("input", filterGuide);
+window.addEventListener("hashchange", openLinkedSection);
+document.querySelectorAll("nav a").forEach(link => {
+  link.addEventListener("click", () => {
+    if (link.hash === location.hash) openLinkedSection();
+  });
+});
+openLinkedSection();
+
+document.querySelectorAll("pre code").forEach(code => {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = "Copy";
+  button.setAttribute("aria-label", "Copy code block");
+  let resetTimer;
+  button.addEventListener("click", async () => {
+    clearTimeout(resetTimer);
+    try {
+      await navigator.clipboard.writeText(code.textContent);
+      button.textContent = "Copied";
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(code);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      button.textContent = "Text selected";
+    }
+    resetTimer = setTimeout(() => button.textContent = "Copy", 1800);
+  });
+  code.parentElement.appendChild(button);
+});
+</script>
+</body>
+</html>
